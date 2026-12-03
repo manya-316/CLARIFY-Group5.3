@@ -1,7 +1,9 @@
 """No-button version of CLARIFY: the ENTER key starts and stops each recording.
 
   python3 nobutton.py record steelers   saves keywords/steelers_1.wav ... steelers_5.wav
-  python3 nobutton.py run               live matching, speaks the phrase with eSpeak
+  python3 nobutton.py run               live matching, speaks the phrase
+
+Works on the Pi (python3) and on a Windows laptop (py).
 
 Same matching method as clarify_pi.py (mean of 13 MFCCs, closest reference wins).
 """
@@ -61,6 +63,20 @@ def load_phrases():
     return phrases
 
 
+def speak(text):
+    """eSpeak on the Pi, Windows text-to-speech on a laptop, otherwise screen only."""
+    try:
+        if os.name == "nt":
+            safe = text.replace("'", "''")
+            subprocess.run(["PowerShell", "-Command",
+                            "Add-Type -AssemblyName System.Speech; "
+                            f"(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('{safe}')"])
+        else:
+            subprocess.run(["espeak", text])
+    except FileNotFoundError:
+        print("    (No speech program found, so the phrase is shown on screen only.)")
+
+
 def run():
     import librosa  # slow to load, so only loaded for live matching
 
@@ -96,7 +112,7 @@ def run():
             text = options[index]
         print(f"TIMING stop to speech: {time.perf_counter() - start:.2f} s")
         print(f"Matched Keyword: '{keyword}' -> Output Phrase: '{text}'")
-        subprocess.run(["espeak", text])
+        speak(text)
 
 
 if __name__ == "__main__":
