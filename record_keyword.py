@@ -14,7 +14,7 @@ from scipy.io.wavfile import write
 import RPi.GPIO as GPIO
 
 BUTTON_PIN = 17
-SAMPLE_RATE = 44100
+SAMPLE_RATE = 48000
 RECORDINGS_PER_KEYWORD = 5
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))

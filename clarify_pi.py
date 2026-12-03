@@ -9,7 +9,7 @@ import scp clarify_pi.py record_keyword.py test_on_pi.py clarify@clarify.local:~
 
 # Configuration
 BUTTON_PIN = 17
-SAMPLE_RATE = 44100  # Standard audio sample rate
+SAMPLE_RATE = 48000  # Standard audio sample rate
 OUTPUT_FOLDER = "NEW_RECORDING"
 KEYWORDS_DIR = "keywords"      # ADDED: was used below but never defined
 PHRASES_FILE = "phrases.txt"   # ADDED: was used below but never defined
@@ -83,7 +83,8 @@ def phrase(keyword, phrases_file="phrases.txt"):
     os.system(f'espeak "{output_phrase}"')
     return output_phrase
 
-
+from matcher import match_keyword, warm_up   # CHANGED: sound-by-sound matching
+warm_up("keywords")   # ADDED: get the saved recordings ready
 try:
     print("System ready. Hold the button to record...")
     while True: #this is a loop that constantly runs to check the buttons state
