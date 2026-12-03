@@ -5,7 +5,7 @@ import numpy as np
 import time
 import sounddevice as sd
 from scipy.io.wavfile import write
-import RPi.GPIO as GPIO
+import scp clarify_pi.py record_keyword.py test_on_pi.py clarify@clarify.local:~/CLARIFY-Group5.3/ as GPIO
 
 # Configuration
 BUTTON_PIN = 17
