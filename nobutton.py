@@ -1,14 +1,14 @@
 """No-button version of CLARIFY: the ENTER key starts and stops each recording.
 
-  python3 nobutton.py record steelers   saves keywords/steelers_1.wav ... steelers_5.wav
-  python3 nobutton.py run               live matching, speaks the phrase
+  py nobutton.py record chicago    saves keywords/chicago_1.wav ... chicago_5.wav
+  py nobutton.py run               live matching, speaks the phrase
 
-Works on the Pi (python3) and on a Windows laptop (py).
+Works on a Windows laptop (py) and on the Pi (python3).
+Keep this file in the same folder as matcher.py, phrases.txt and the keywords folder.
 
-Same matching method as clarify_pi.py (mean of 13 MFCCs, closest reference wins).
+Matching is done by matcher.py (sound-by-sound comparison), the same as clarify_pi.py.
 """
 import os
-import re
 import subprocess
 import sys
 import time
@@ -17,31 +17,52 @@ import numpy as np
 import sounddevice as sd
 from scipy.io.wavfile import write
 
-RATE = 48000                 # the USB mic records at 48000, not 44100
-KEYWORDS_DIR = "keywords"
-PHRASES_FILE = "phrases.txt"
-OUTPUT_FOLDER = "NEW_RECORDING"
+from matcher import match_keyword, warm_up   # sound-by-sound matching shared with clarify_pi.py
+
+# CHANGED: paths now start from this file's folder, so it works from any PowerShell location
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+KEYWORDS_DIR = os.path.join(BASE_DIR, "keywords")
+PHRASES_FILE = os.path.join(BASE_DIR, "phrases.txt")
+OUTPUT_FOLDER = os.path.join(BASE_DIR, "NEW_RECORDING")
+
+RATE = 48000                 # the Pi's USB mic records at 48000, not 44100
 TAKES = 5
 last_command = {}            # remembers the last phrase used, for "on | off" toggles
+
+
+def mic_rate():
+    """ADDED: use 48000 if this computer's microphone accepts it, otherwise the microphone's own rate."""
+    try:
+        sd.check_input_settings(samplerate=RATE, channels=1, dtype="int16")
+        return RATE
+    except Exception:
+        return int(sd.query_devices(kind="input")["default_samplerate"])
 
 
 def record_clip(path):
     """Record from now until ENTER is pressed, then save to path."""
     chunks = []
+    rate = mic_rate()
 
     def grab(indata, frames, when, status):
         chunks.append(indata.copy())
 
-    with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", callback=grab):
+    with sd.InputStream(samplerate=rate, channels=1, dtype="int16", callback=grab):
         input("    Recording... press ENTER to stop ")
     if not chunks:
         return False
-    write(path, RATE, np.concatenate(chunks))
+    write(path, rate, np.concatenate(chunks))
     return True
 
 
 def record(keyword):
     os.makedirs(KEYWORDS_DIR, exist_ok=True)
+    # ADDED: ask before replacing recordings that are already saved for this keyword
+    if os.path.exists(os.path.join(KEYWORDS_DIR, f"{keyword}_1.wav")):
+        answer = input(f"'{keyword}' already has recordings in the keywords folder. Replace them? (yes/no) ")
+        if answer.strip().lower() != "yes":
+            print("Nothing was changed.")
+            return
     take = 1
     while take <= TAKES:
         input(f"[{take}/{TAKES}] Press ENTER, then say '{keyword}' ")
@@ -64,7 +85,7 @@ def load_phrases():
 
 
 def speak(text):
-    """eSpeak on the Pi, Windows text-to-speech on a laptop, otherwise screen only."""
+    """Windows text-to-speech on a laptop, eSpeak on the Pi, otherwise screen only."""
     try:
         if os.name == "nt":
             safe = text.replace("'", "''")
@@ -78,21 +99,13 @@ def speak(text):
 
 
 def run():
-    import librosa  # slow to load, so only loaded for live matching
-
-    def fingerprint(path):
-        y, sr = librosa.load(path, sr=None)
-        return np.mean(librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13), axis=1)
-
-    print("Loading reference recordings...")
-    references = []
-    for filename in sorted(os.listdir(KEYWORDS_DIR)):
-        if filename.endswith(".wav"):
-            name = re.sub(r"[_\-\s]*\d+$", "", os.path.splitext(filename)[0])
-            references.append((name, fingerprint(os.path.join(KEYWORDS_DIR, filename))))
-    if not references:
-        raise SystemExit(f"No .wav files in '{KEYWORDS_DIR}'. Record some keywords first.")
-    print(f"Loaded {len(references)} recordings: {', '.join(sorted({n for n, _ in references}))}")
+    if not os.path.isdir(KEYWORDS_DIR):
+        raise SystemExit(f"There is no keywords folder at {KEYWORDS_DIR}. Record some keywords first.")
+    print("Loading reference recordings (the first time can take up to a minute)...")
+    keywords = warm_up(KEYWORDS_DIR)
+    if not keywords:
+        raise SystemExit(f"No .wav files in {KEYWORDS_DIR}. Record some keywords first.")
+    print(f"Loaded keywords: {', '.join(keywords)}")
 
     os.makedirs(OUTPUT_FOLDER, exist_ok=True)
     temp_path = os.path.join(OUTPUT_FOLDER, "temp_recording.wav")
@@ -101,8 +114,10 @@ def run():
         if not record_clip(temp_path):
             continue
         start = time.perf_counter()
-        live = fingerprint(temp_path)
-        keyword = min(references, key=lambda ref: np.linalg.norm(live - ref[1]))[0]
+        keyword = match_keyword(temp_path, KEYWORDS_DIR)
+        if keyword is None:
+            print("No matching keyword found.")
+            continue
 
         text = load_phrases().get(keyword, "Command not recognized.")
         if "|" in text:
@@ -122,7 +137,7 @@ if __name__ == "__main__":
         elif len(sys.argv) == 2 and sys.argv[1] == "run":
             run()
         else:
-            print("Usage:  python3 nobutton.py record <keyword>")
-            print("        python3 nobutton.py run")
+            print("Usage:  py nobutton.py record <keyword>")
+            print("        py nobutton.py run")
     except (KeyboardInterrupt, EOFError):
         print("\nStopped.")
